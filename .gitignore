@@ -133,6 +133,10 @@ env.bak/
 venv.bak/
 .venv/
 
+#Variables de entorno
+.env
+.env.*
+
 # Spyder project settings
 .spyderproject
 .spyproject
