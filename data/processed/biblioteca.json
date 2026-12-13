@@ -1,0 +1,9 @@
+{
+    "libros": {
+        "La Bella Durmiente": {
+            "genero": "Infantil",
+            "stock": 30
+        }
+    },
+    "prestamos": []
+}
