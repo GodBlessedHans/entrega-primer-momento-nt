@@ -31,9 +31,9 @@ Para iniciar la biblioteca en esa sesión o en sesiones posteriores, ejecuta el 
 | --- | --- |
 | 1. Registrar libro | Crea un título con su género o suma ejemplares al stock de un título existente. |
 | 2. Registrar préstamo | Comprueba que haya un ejemplar disponible, pide el nombre de quien lo recibe y el plazo en días, y descuenta una unidad. |
-| 3. Salir | Cierra el menú. Cada operación válida ya se ha guardado en el archivo procesado. |
-| 4. Mostrar inventario | Muestra el título, el género y el stock disponible de cada libro. |
-| 5. Mostrar préstamos | Muestra el libro, la persona y el plazo de cada préstamo. |
+| 3. Mostrar inventario | Muestra el título, el género y el stock disponible de cada libro. |
+| 4. Mostrar préstamos | Muestra el libro, la persona y el plazo de cada préstamo. |
+| 5. Salir | Cierra el menú. Cada operación válida ya se ha guardado en el archivo procesado. |
 
 ## Cómo se normalizan las capturas
 

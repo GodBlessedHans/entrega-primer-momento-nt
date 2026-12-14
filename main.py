@@ -7,9 +7,8 @@
 # 5. Entorno virtual Python configurado con las dependencias (pandas, matplotlib, requests).
 import json
 import sys
-from contextlib import contextmanager
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import TemporaryDirectory
 
 from colorama import Fore, Style, just_fix_windows_console
 
@@ -17,8 +16,9 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 RAW_DATA_FILE = DATA_DIR / "raw" / "biblioteca.json"
 PROCESSED_DATA_FILE = DATA_DIR / "processed" / "biblioteca.json"
 
-libros = {}      
-prestamos = []   
+libros = {}
+prestamos = []
+
 
 def color(texto, estilo):
     if sys.stdout.isatty():
@@ -34,17 +34,11 @@ def normalizar_texto(texto):
     return " ".join(texto.split())
 
 
-@contextmanager
-def captura_original(tipo):
-    captura = {"tipo": tipo}
-    try:
-        yield captura
-    finally:
-        if len(captura) > 1:
-            ruta = RAW_DATA_FILE.with_name("capturas.jsonl")
-            ruta.parent.mkdir(parents=True, exist_ok=True)
-            with ruta.open("a", encoding="utf-8") as archivo:
-                archivo.write(json.dumps(captura, ensure_ascii=False) + "\n")
+def guardar_captura(original):
+    ruta = DATA_DIR / "raw" / "capturas.jsonl"
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    with ruta.open("a", encoding="utf-8") as archivo:
+        archivo.write(json.dumps(original, ensure_ascii=False) + "\n")
 
 
 def buscar_titulo(nombre):
@@ -53,10 +47,13 @@ def buscar_titulo(nombre):
     if nombre in libros:
         return nombre
     clave = normalizar_texto(nombre).casefold()
-    coincidencias = [titulo for titulo in libros if normalizar_texto(titulo).casefold() == clave]
-    if len(coincidencias) > 1:
-        raise ValueError("Hay varios títulos similares. Escribe el título tal como aparece en el inventario.")
-    return coincidencias[0] if coincidencias else None
+    encontrado = None
+    for titulo in libros:
+        if normalizar_texto(titulo).casefold() == clave:
+            if encontrado is not None:
+                raise ValueError("Hay varios títulos similares. Escribe el título exacto.")
+            encontrado = titulo
+    return encontrado
 
 
 def entero_positivo(texto):
@@ -70,12 +67,15 @@ def entero_positivo(texto):
 
 
 def RegistrarLibro():
-    with captura_original("ingreso") as original:
-        original["nombre"] = preguntar("Ingresa el nombre del libro: ")
+    nombre = preguntar("Ingresa el nombre del libro: ")
+    original = {"tipo": "ingreso", "nombre": nombre}
+    try:
         titulo = buscar_titulo(original["nombre"])
         if titulo is None:
             original["genero"] = preguntar("Ingresa el género del libro: ")
         original["stock"] = preguntar("¿Cuántos ejemplares llegaron? ")
+    finally:
+        guardar_captura(original)
 
     cantidad = entero_positivo(original["stock"])
     if titulo is None:
@@ -89,9 +89,11 @@ def RegistrarLibro():
         libros[titulo]["stock"] += cantidad
     return titulo, genero, cantidad
 
+
 def RegistrarPrestamo():
-    with captura_original("prestamo") as original:
-        original["libro"] = preguntar("¿Qué libro se va a prestar? ")
+    nombre = preguntar("¿Qué libro se va a prestar? ")
+    original = {"tipo": "prestamo", "libro": nombre}
+    try:
         libro = buscar_titulo(original["libro"])
         if libro is None:
             raise ValueError("El libro no está registrado.")
@@ -99,6 +101,8 @@ def RegistrarPrestamo():
             raise ValueError("No hay ejemplares disponibles de ese libro.")
         original["prestamista"] = preguntar("¿Quién recibe el libro? ")
         original["plazo"] = preguntar("¿Por cuántos días se va a prestar? ")
+    finally:
+        guardar_captura(original)
 
     prestamista = normalizar_texto(original["prestamista"])
     if not prestamista:
@@ -108,32 +112,32 @@ def RegistrarPrestamo():
     libros[libro]["stock"] -= 1
     return prestamista, plazo, libro
 
+
 def guardar():
-    PROCESSED_DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=PROCESSED_DATA_FILE.parent, delete=False) as temporal:
-        ruta = Path(temporal.name)
-    try:
-        with ruta.open("w", encoding="utf-8") as archivo:
-            json.dump({"libros": libros, "prestamos": prestamos}, archivo,
-                      ensure_ascii=False, indent=4)
+    datos = {"libros": libros, "prestamos": prestamos}
+    carpeta = PROCESSED_DATA_FILE.parent
+    carpeta.mkdir(parents=True, exist_ok=True)
+
+    # Reemplazar el archivo anterior solo cuando el nuevo esté completo.
+    with TemporaryDirectory(dir=carpeta) as temporal:
+        ruta = Path(temporal) / "biblioteca.json"
+        ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=4), encoding="utf-8")
         ruta.replace(PROCESSED_DATA_FILE)
-    finally:
-        ruta.unlink(missing_ok=True)
+
 
 def cargar():
-    try:
-        archivo = PROCESSED_DATA_FILE.open("r", encoding="utf-8")
-    except FileNotFoundError:
-        try:
-            archivo = RAW_DATA_FILE.open("r", encoding="utf-8")
-        except FileNotFoundError:
-            return
+    ruta = PROCESSED_DATA_FILE
+    if not ruta.exists():
+        ruta = RAW_DATA_FILE
+    if not ruta.exists():
+        return
 
-    with archivo:
+    with ruta.open("r", encoding="utf-8") as archivo:
         datos = json.load(archivo)
     libros.clear()
     libros.update(datos["libros"])
-    prestamos[:] = datos["prestamos"]
+    prestamos.clear()
+    prestamos.extend(datos["prestamos"])
 
 
 def mostrar_inventario():
@@ -155,31 +159,34 @@ def menu():
     just_fix_windows_console()
     cargar()
     while True:
-        print(color("\nBiblioteca", Style.BRIGHT + Fore.CYAN))
-        print("1. Registrar libro\n2. Registrar préstamo\n3. Salir"
-              "\n4. Mostrar inventario\n5. Mostrar préstamos")
+        print(color("\n=== Biblioteca ===", Style.BRIGHT + Fore.CYAN))
+        print("1. Registrar libro")
+        print("2. Registrar préstamo")
+        print("3. Mostrar inventario")
+        print("4. Mostrar préstamos")
+        print("5. Salir")
         opcion = preguntar("Elige una opción: ").strip()
-        if opcion == "3":
-            return
-        if opcion == "4":
-            mostrar_inventario()
-            continue
-        if opcion == "5":
-            mostrar_prestamos()
-            continue
+
         try:
             if opcion == "1":
                 RegistrarLibro()
             elif opcion == "2":
                 RegistrarPrestamo()
+            elif opcion == "3":
+                mostrar_inventario()
+            elif opcion == "4":
+                mostrar_prestamos()
+            elif opcion == "5":
+                break
             else:
                 print(color("Elige una opción del 1 al 5.", Fore.YELLOW))
-                continue
         except ValueError as error:
             print(color(f"Registro cancelado. {error}", Fore.RED))
             continue
-        guardar()
-        print(color("Registro guardado.", Fore.GREEN))
+
+        if opcion in ("1", "2"):
+            guardar()
+            print(color("Registro guardado.", Fore.GREEN))
 
 
 if __name__ == "__main__":
